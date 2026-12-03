@@ -1,0 +1,2 @@
+# gojuon-cards
+Learning japanese
