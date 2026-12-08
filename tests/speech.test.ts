@@ -1,48 +1,84 @@
-import { describe, expect, it } from 'vitest';
-import {
-  pickJapaneseVoice,
-  speakJapanese,
-  SPEECH_UNAVAILABLE,
-  type SpeechSynth,
-  type SpeechUtterance,
-  type SpeechVoice,
-} from '../app/src/speech';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { audioUrlForSpeech, cancelSpeech, speakJapanese, speechKey, SPEECH_UNAVAILABLE } from '../app/src/speech';
 
-function fakeSynth(voices: SpeechVoice[], spoken: SpeechUtterance[] = []): SpeechSynth {
-  return {
-    getVoices: () => voices,
-    speak: (utterance) => {
-      spoken.push(utterance);
-    },
-    cancel: () => {},
-    resume: () => {},
-    onvoiceschanged: null,
-  };
+class FakeAudio {
+  static played: string[] = [];
+  static fail = false;
+  src: string;
+  paused = true;
+  constructor(src: string) {
+    this.src = src;
+  }
+  addEventListener() {}
+  play() {
+    if (FakeAudio.fail) return Promise.reject(new Error('blocked'));
+    this.paused = false;
+    FakeAudio.played.push(this.src);
+    return Promise.resolve();
+  }
+  pause() {
+    this.paused = true;
+  }
+  removeAttribute(name: string) {
+    if (name === 'src') this.src = '';
+  }
+  load() {}
 }
 
-describe('speakJapanese', () => {
-  it('speaks the given text in ja-JP and does not substitute another string', async () => {
-    const spoken: SpeechUtterance[] = [];
-    const voice = { lang: 'ja-JP', name: 'Kyoko' };
-    const result = await speakJapanese(fakeSynth([voice], spoken), 'しょくじ');
+describe('bundled Japanese audio', () => {
+  afterEach(() => {
+    FakeAudio.played = [];
+    FakeAudio.fail = false;
+    cancelSpeech();
+    vi.unstubAllGlobals();
+  });
+
+  it('maps hiragana and katakana of the same sound onto one clip', () => {
+    expect(speechKey('ア')).toBe('あ');
+    expect(speechKey('アメリカ')).toBe('あめりか');
+    expect(speechKey('ショー')).toBe('しょー');
+    expect(speechKey(' しょくじ ')).toBe('しょくじ');
+    expect(audioUrlForSpeech('ア', './')).toBe(audioUrlForSpeech('あ', './'));
+    expect(audioUrlForSpeech('アメリカ', './')).toBe(`./audio/${encodeURIComponent('あめりか')}.mp3`);
+    expect(audioUrlForSpeech('しょくじ', './')).toBe(`./audio/${encodeURIComponent('しょくじ')}.mp3`);
+    expect(audioUrlForSpeech('ショクジ', './')).toBe(audioUrlForSpeech('しょくじ', './'));
+  });
+
+  it('plays the clip for the given reading and does not substitute another string', async () => {
+    vi.stubGlobal('Audio', FakeAudio);
+    const result = await speakJapanese('しょくじ', './');
     expect(result).toEqual({ ok: true });
-    expect(spoken).toHaveLength(1);
-    expect(spoken[0]?.text).toBe('しょくじ');
-    expect(spoken[0]?.lang).toBe('ja-JP');
-    expect(spoken[0]?.voice).toBe(voice);
+    expect(FakeAudio.played).toEqual([`./audio/${encodeURIComponent('しょくじ')}.mp3`]);
   });
 
-  it('fails quietly when the device has no Japanese voice', async () => {
-    const spoken: SpeechUtterance[] = [];
-    const result = await speakJapanese(fakeSynth([{ lang: 'en-US', name: 'Alex' }], spoken), 'しょくじ');
+  it('plays the card mora clip for katakana by its hiragana key', async () => {
+    vi.stubGlobal('Audio', FakeAudio);
+    const result = await speakJapanese('ショ', './');
+    expect(result).toEqual({ ok: true });
+    expect(FakeAudio.played).toEqual([audioUrlForSpeech('しょ', './')]);
+  });
+
+  it('fails quietly when playback is blocked', async () => {
+    FakeAudio.fail = true;
+    vi.stubGlobal('Audio', FakeAudio);
+    const result = await speakJapanese('しょくじ', './');
     expect(result).toEqual({ ok: false, message: SPEECH_UNAVAILABLE });
-    expect(spoken).toEqual([]);
+    expect(FakeAudio.played).toEqual([]);
   });
 
-  it('prefers an exact ja-JP voice', () => {
-    const exact = { lang: 'ja-JP', name: 'Kyoko' };
-    const other = { lang: 'ja', name: 'Other' };
-    expect(pickJapaneseVoice([other, exact])).toBe(exact);
-    expect(pickJapaneseVoice([{ lang: 'ja_JP', name: 'Underscore' }])?.name).toBe('Underscore');
+  it('fails quietly when there is no reading', async () => {
+    vi.stubGlobal('Audio', FakeAudio);
+    const result = await speakJapanese('   ', './');
+    expect(result).toEqual({ ok: false, message: SPEECH_UNAVAILABLE });
+    expect(FakeAudio.played).toEqual([]);
+  });
+
+  it('stops the current clip when speech is cancelled', async () => {
+    vi.stubGlobal('Audio', FakeAudio);
+    await speakJapanese('あ', './');
+    cancelSpeech();
+    const again = await speakJapanese('い', './');
+    expect(again).toEqual({ ok: true });
+    expect(FakeAudio.played).toEqual([audioUrlForSpeech('あ', './'), audioUrlForSpeech('い', './')]);
   });
 });

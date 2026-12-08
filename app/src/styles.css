@@ -23,3 +23,10 @@
   margin: 4px 0 0;
   text-align: left;
 }
+.audio-credit {
+  margin: 22px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}

@@ -1,30 +1,30 @@
 import { expect, test, type Page } from '@playwright/test';
 
-async function installSpeech(page: Page) {
+function toHiragana(text: string): string {
+  let out = '';
+  for (const char of text) {
+    const code = char.codePointAt(0);
+    out += code !== undefined && code >= 0x30a1 && code <= 0x30f6 ? String.fromCodePoint(code - 96) : char;
+  }
+  return out;
+}
+
+function clipName(url: string): string {
+  const file = decodeURIComponent(url.split('?')[0]?.split('/').pop() ?? '');
+  return file.replace(/\.mp3$/i, '');
+}
+
+async function installAudioTap(page: Page) {
   await page.addInitScript(() => {
     const spoken: string[] = [];
     (window as unknown as { __spoken: string[] }).__spoken = spoken;
-    class Utterance {
-      lang = '';
-      voice: unknown = null;
-      constructor(public text: string) {}
-    }
-    (window as unknown as { SpeechSynthesisUtterance: typeof Utterance }).SpeechSynthesisUtterance = Utterance;
-    const voice = { lang: 'ja-JP', name: 'Test' };
-    Object.defineProperty(window, 'speechSynthesis', {
-      configurable: true,
-      value: {
-        getVoices: () => [voice],
-        speak: (utterance: { text: string }) => {
-          spoken.push(utterance.text);
-        },
-        cancel() {},
-        resume() {},
-        addEventListener() {},
-        removeEventListener() {},
-        onvoiceschanged: null,
-      },
-    });
+    const play = HTMLAudioElement.prototype.play;
+    HTMLAudioElement.prototype.play = function playClip(this: HTMLAudioElement) {
+      const src = this.src;
+      return play.call(this).then(() => {
+        spoken.push(src);
+      });
+    };
   });
 }
 
@@ -51,7 +51,7 @@ async function openCardWhoseReadingsDifferFromMora(page: Page) {
 }
 
 test('mobile 390×844 keeps the word sheet and three reading buttons', async ({ page }) => {
-  await installSpeech(page);
+  await installAudioTap(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await openCardWhoseReadingsDifferFromMora(page);
   await page.waitForTimeout(600);
@@ -94,13 +94,22 @@ test('mobile 390×844 keeps the word sheet and three reading buttons', async ({ 
   expect(overflow).toBe(true);
 
   const reading = await buttons.first().getAttribute('data-speech');
+  const clipResponse = page.waitForResponse(
+    (response) => response.url().includes('/audio/') && response.url().includes('.mp3'),
+  );
   await buttons.first().click();
-  await expect.poll(() => spoken(page)).toEqual([reading]);
+  const response = await clipResponse;
+  expect(response.status()).toBe(200);
+  expect(Number(response.headers()['content-length'] ?? '0')).toBeGreaterThan(800);
+  await expect.poll(() => spoken(page)).toHaveLength(1);
+  const played = await spoken(page);
+  expect(clipName(played[0] ?? '')).toBe(toHiragana(reading ?? ''));
   expect(reading).not.toBe(kana);
+  await expect(page.locator('[data-region=word-speech-status]').first()).toHaveText('');
 });
 
 test('desktop 1440×900 keeps the side panel and speaks the word reading', async ({ page }) => {
-  await installSpeech(page);
+  await installAudioTap(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCardWhoseReadingsDifferFromMora(page);
   await page.waitForTimeout(600);
@@ -128,7 +137,14 @@ test('desktop 1440×900 keeps the side panel and speaks the word reading', async
   const reading = await buttons.nth(1).getAttribute('data-speech');
   expect(reading).not.toBe(kana);
   await buttons.nth(1).click();
-  await expect.poll(() => spoken(page)).toEqual([reading]);
+  await expect.poll(() => spoken(page)).toHaveLength(1);
+  expect(clipName((await spoken(page))[0] ?? '')).toBe(toHiragana(reading ?? ''));
+
+  await page.getByRole('button', { name: '發音', exact: true }).click();
+  await expect.poll(() => spoken(page)).toHaveLength(2);
+  const cardClip = clipName((await spoken(page))[1] ?? '');
+  expect(cardClip).toBe(toHiragana(kana));
+  expect(cardClip).not.toBe(toHiragana(reading ?? ''));
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   expect(overflow).toBe(true);

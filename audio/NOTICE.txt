@@ -1,0 +1,30 @@
+Pronunciation audio for gojuon-cards
+=====================================
+
+These MP3 clips are the kana cards and example-word readings used by the
+app. They were synthesized offline with VOICEVOX ENGINE (speaker
+四国めたん「ノーマル」) and encoded as mono 24 kHz MP3.
+
+Credit: VOICEVOX:四国めたん
+
+The 四国めたん voice library allows commercial and non-commercial use when
+that credit is shown where a listener can find it. For an app, the
+introduction screen is enough; this site also shows it on the start screen.
+
+If you redistribute these clips or let someone else use them, you must
+require them to keep the credit and to pass that requirement on.
+
+Terms:
+- https://voicevox.hiroshiba.jp/term/
+- https://zunko.jp/con_ongen_kiyaku.html
+
+Do not use the clips for public-order violations, political or religious
+campaigning, misleading fakes, or the other uses those terms prohibit.
+The voice is synthesized. It is not a recording of a real person.
+
+Isolated は and へ were synthesized from ハ and ヘ so they stay ha and he,
+which is how this deck teaches them. を is pronounced o, matching the card
+romaji. ぢ and づ match じ and ず (ji / zu), also matching the card romaji.
+
+Engine version: 0.26.2
+Clips: 673

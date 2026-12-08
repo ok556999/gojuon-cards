@@ -121,6 +121,7 @@ function start(): string {
       ${modeButton('katakana', '片假名', 'ア')}
       ${modeButton('both', '兩者', 'あア')}
     </div>
+    <p class="audio-credit">發音語音：VOICEVOX:四国めたん</p>
   </section>`;
 }
 

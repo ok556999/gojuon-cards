@@ -1,116 +1,65 @@
+import { toHiragana } from './kana';
+
 export const SPEECH_UNAVAILABLE = '此裝置暫時無法播放';
-
-export interface SpeechVoice {
-  lang: string;
-  name?: string;
-}
-
-export interface SpeechUtterance {
-  text: string;
-  lang: string;
-  voice: SpeechVoice | null;
-}
-
-export interface SpeechSynth {
-  getVoices: () => SpeechVoice[];
-  speak: (utterance: SpeechUtterance) => void;
-  cancel: () => void;
-  resume?: () => void;
-  addEventListener?: (type: string, listener: () => void) => void;
-  removeEventListener?: (type: string, listener: () => void) => void;
-  onvoiceschanged: ((this: SpeechSynth) => void) | null;
-}
 
 export type SpeakResult = { ok: true } | { ok: false; message: string };
 
-export interface SpeakOptions {
-  waitMs?: number;
-  createUtterance?: (text: string) => SpeechUtterance;
+let current: HTMLAudioElement | null = null;
+
+function audioBase(): string {
+  const base = import.meta.env.BASE_URL;
+  return typeof base === 'string' && base.length > 0 ? base : './';
 }
 
-function normalizeLang(lang: string): string {
-  return lang.toLowerCase().replaceAll('_', '-');
+/** Canonical clip key: NFC hiragana, so hiragana and katakana of the same sound match. */
+export function speechKey(text: string): string {
+  return toHiragana(text.normalize('NFC').trim());
 }
 
-export function pickJapaneseVoice(voices: SpeechVoice[]): SpeechVoice | undefined {
-  const tagged = voices.map((voice) => ({ voice, lang: normalizeLang(voice.lang) }));
-  const exact = tagged.find((item) => item.lang === 'ja-jp');
-  if (exact) return exact.voice;
-  return tagged.find((item) => item.lang === 'ja' || item.lang.startsWith('ja-'))?.voice;
+export function audioUrlForSpeech(text: string, base = audioBase()): string {
+  const prefix = base.endsWith('/') ? base : `${base}/`;
+  return `${prefix}audio/${encodeURIComponent(speechKey(text))}.mp3`;
 }
 
-function defaultUtterance(text: string): SpeechUtterance {
-  if (typeof SpeechSynthesisUtterance === 'function') {
-    return new SpeechSynthesisUtterance(text);
+function stopElement(audio: HTMLAudioElement) {
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+}
+
+/** Stops the clip started by speakJapanese. Safe to call when nothing is playing. */
+export function cancelSpeech(): void {
+  const audio = current;
+  current = null;
+  if (!audio) return;
+  stopElement(audio);
+}
+
+/**
+ * Click-to-play only. Callers must not invoke this while rendering or opening the word list.
+ * Plays the bundled clip for this kana or example-word reading.
+ */
+export function speakJapanese(text: string, base?: string): Promise<SpeakResult> {
+  const key = speechKey(text);
+  if (!key || typeof Audio !== 'function') {
+    return Promise.resolve({ ok: false, message: SPEECH_UNAVAILABLE });
   }
-  return { text, lang: '', voice: null };
-}
-
-function waitForJapaneseVoice(synth: SpeechSynth, waitMs: number): Promise<SpeechVoice | undefined> {
+  const audio = new Audio(audioUrlForSpeech(text, base));
+  audio.preload = 'auto';
+  cancelSpeech();
+  current = audio;
   return new Promise((resolve) => {
     let settled = false;
-    const previous = synth.onvoiceschanged ?? null;
-    const finish = (voice: SpeechVoice | undefined) => {
+    const finish = (result: SpeakResult) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      synth.removeEventListener?.('voiceschanged', onChange);
-      synth.onvoiceschanged = previous;
-      resolve(voice);
+      resolve(result);
     };
-    const onChange = () => {
-      previous?.call(synth);
-      const voice = pickJapaneseVoice(synth.getVoices());
-      if (voice) finish(voice);
-    };
-    const timer = setTimeout(() => finish(pickJapaneseVoice(synth.getVoices())), waitMs);
-    synth.addEventListener?.('voiceschanged', onChange);
-    synth.onvoiceschanged = onChange;
+    audio.addEventListener('playing', () => finish({ ok: true }), { once: true });
+    audio.addEventListener('error', () => finish({ ok: false, message: SPEECH_UNAVAILABLE }), { once: true });
+    const started = audio.play();
+    if (started && typeof started.then === 'function') {
+      started.then(() => finish({ ok: true })).catch(() => finish({ ok: false, message: SPEECH_UNAVAILABLE }));
+    }
   });
-}
-
-/** Click-to-play only. Callers must not invoke this while rendering or opening the word list. */
-export async function speakJapanese(
-  synth: SpeechSynth,
-  text: string,
-  options: SpeakOptions = {},
-): Promise<SpeakResult> {
-  let voice = pickJapaneseVoice(synth.getVoices());
-  if (!voice && synth.getVoices().length === 0) {
-    voice = await waitForJapaneseVoice(synth, options.waitMs ?? 500);
-  }
-  if (!voice) return { ok: false, message: SPEECH_UNAVAILABLE };
-  const utterance = (options.createUtterance ?? defaultUtterance)(text);
-  utterance.lang = 'ja-JP';
-  utterance.voice = voice;
-  synth.cancel();
-  synth.speak(utterance);
-  synth.resume?.();
-  return { ok: true };
-}
-
-export function browserSynth(): SpeechSynth | null {
-  if (typeof window === 'undefined') return null;
-  const synth = window.speechSynthesis;
-  if (!synth || typeof SpeechSynthesisUtterance !== 'function') return null;
-  return {
-    getVoices: () => synth.getVoices(),
-    speak: (utterance) => {
-      if (utterance instanceof SpeechSynthesisUtterance) synth.speak(utterance);
-    },
-    cancel: () => synth.cancel(),
-    resume: () => synth.resume(),
-    addEventListener: (type, listener) => {
-      synth.addEventListener(type, listener);
-    },
-    removeEventListener: (type, listener) => {
-      synth.removeEventListener(type, listener);
-    },
-    get onvoiceschanged() {
-      return synth.onvoiceschanged as SpeechSynth['onvoiceschanged'];
-    },
-    set onvoiceschanged(listener) {
-      synth.onvoiceschanged = listener as SpeechSynthesis['onvoiceschanged'];
-    },
-  };
 }
