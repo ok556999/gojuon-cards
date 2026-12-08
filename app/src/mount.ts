@@ -1,12 +1,10 @@
 import { isMode } from './kana';
 import { renderApp } from './render';
 import { createSession, type SessionOptions } from './session';
-import { browserSynth, speakJapanese, SPEECH_UNAVAILABLE, type SpeakResult, type SpeechSynth, type SpeechUtterance } from './speech';
+import { cancelSpeech, speakJapanese, SPEECH_UNAVAILABLE, type SpeakResult } from './speech';
 
 export interface MountOptions extends SessionOptions {
-  synth?: SpeechSynth | null;
   speak?: (text: string) => Promise<SpeakResult>;
-  createUtterance?: (text: string) => SpeechUtterance;
 }
 
 function isDesktop(): boolean {
@@ -15,13 +13,7 @@ function isDesktop(): boolean {
 
 export function mount(root: HTMLElement, options: MountOptions = {}) {
   const session = createSession({ random: options.random, shuffle: options.shuffle });
-  const synth = options.synth === undefined ? browserSynth() : options.synth;
-  const speak =
-    options.speak ??
-    ((text: string) =>
-      synth
-        ? speakJapanese(synth, text, { createUtterance: options.createUtterance })
-        : Promise.resolve({ ok: false as const, message: SPEECH_UNAVAILABLE }));
+  const speak = options.speak ?? ((text: string) => speakJapanese(text));
 
   let generation = 0;
   let lastCardId: string | null = null;
@@ -36,9 +28,9 @@ export function mount(root: HTMLElement, options: MountOptions = {}) {
     root.innerHTML = renderApp(snapshot, { animateCard: animate });
   };
 
-  const cancelSpeech = () => {
+  const stopSpeaking = () => {
     generation += 1;
-    synth?.cancel();
+    cancelSpeech();
   };
 
   const paintSpeech = () => {
@@ -84,7 +76,7 @@ export function mount(root: HTMLElement, options: MountOptions = {}) {
     const modeButton = target.closest('button[data-mode]');
     const mode = modeButton?.getAttribute('data-mode');
     if (mode && isMode(mode)) {
-      cancelSpeech();
+      stopSpeaking();
       session.selectMode(mode);
       render();
       return;
@@ -99,11 +91,11 @@ export function mount(root: HTMLElement, options: MountOptions = {}) {
       session.setExamples(false);
       render();
     } else if (action === 'next') {
-      cancelSpeech();
+      stopSpeaking();
       session.next();
       render();
     } else if (action === 'reshuffle') {
-      cancelSpeech();
+      stopSpeaking();
       session.reshuffle();
       render();
     } else if (action === 'speak') {

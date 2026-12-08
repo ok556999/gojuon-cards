@@ -10,6 +10,16 @@ export function toKatakana(text: string): string {
   return out;
 }
 
+/** Katakana folds onto hiragana so ア and あ share one clip. Long-vowel ー stays. */
+export function toHiragana(text: string): string {
+  let out = '';
+  for (const char of text) {
+    const code = char.codePointAt(0);
+    out += code !== undefined && code >= 0x30a1 && code <= 0x30f6 ? String.fromCodePoint(code - 96) : char;
+  }
+  return out;
+}
+
 function asThree(words: ExampleWord[], label: string): Card['words'] {
   const [first, second, third] = words;
   if (words.length !== 3 || !first || !second || !third) {

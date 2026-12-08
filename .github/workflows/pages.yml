@@ -32,9 +32,13 @@ jobs:
         run: |
           test -f index.html
           test -d assets
+          test -d audio
+          test -f audio/NOTICE.txt
+          find audio -name '*.mp3' | grep -q .
           mkdir -p _site
           cp index.html _site/index.html
           cp -a assets _site/assets
+          cp -a audio _site/audio
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
