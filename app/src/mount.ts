@@ -1,4 +1,4 @@
-import { isMode } from './kana';
+import { isCategory, isMode } from './kana';
 import { renderApp } from './render';
 import { createSession, type SessionOptions } from './session';
 import { cancelSpeech, speakJapanese, SPEECH_UNAVAILABLE, type SpeakResult } from './speech';
@@ -73,6 +73,15 @@ export function mount(root: HTMLElement, options: MountOptions = {}) {
   root.addEventListener('click', (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
+    const categoryButton = target.closest('button[data-category]');
+    const category = categoryButton?.getAttribute('data-category');
+    if (category && isCategory(category)) {
+      if (session.toggleCategory(category)) {
+        stopSpeaking();
+        render();
+      }
+      return;
+    }
     const modeButton = target.closest('button[data-mode]');
     const mode = modeButton?.getAttribute('data-mode');
     if (mode && isMode(mode)) {

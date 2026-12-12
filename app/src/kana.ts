@@ -1,5 +1,11 @@
 import { moraList } from './data';
-import type { Card, ExampleWord, Mode, MoraEntry, Script } from './types';
+import type { Card, Category, ExampleWord, Mode, MoraEntry, Script } from './types';
+
+export const categoryOrder: readonly Category[] = ['seion', 'dakuon', 'handakuon', 'youon'];
+
+export function isCategory(value: string): value is Category {
+  return categoryOrder.includes(value as Category);
+}
 
 export function toKatakana(text: string): string {
   let out = '';
@@ -49,10 +55,14 @@ export function katakanaPool(): Card[] {
   return moraList.map((entry) => cardFromMora(entry, 'katakana'));
 }
 
-export function poolFor(mode: Mode): Card[] {
-  if (mode === 'hiragana') return hiraganaPool();
-  if (mode === 'katakana') return katakanaPool();
-  return [...hiraganaPool(), ...katakanaPool()];
+/** Cards for one script mode. Omit categories to keep every sound class in the draw pool. */
+export function poolFor(mode: Mode, categories: readonly Category[] = categoryOrder): Card[] {
+  const allowed = new Set<Category>(categories);
+  let pool: Card[];
+  if (mode === 'hiragana') pool = hiraganaPool();
+  else if (mode === 'katakana') pool = katakanaPool();
+  else pool = [...hiraganaPool(), ...katakanaPool()];
+  return pool.filter((card) => allowed.has(card.category));
 }
 
 export function isMode(value: string): value is Mode {
