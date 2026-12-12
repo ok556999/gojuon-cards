@@ -1,5 +1,14 @@
+import { categoryOrder } from './kana';
 import { speechTextForWord } from './reading';
 import type { SessionSnapshot } from './session';
+import type { Category } from './types';
+
+const categoryLabel: Record<Category, string> = {
+  seion: '清音',
+  dakuon: '濁音',
+  handakuon: '半濁音',
+  youon: '拗音',
+};
 
 const SPEAKER = `<svg class="icon-speaker" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M4 9.5v5h3.2L12 18.2V5.8L7.2 9.5H4zm9.15-2.15a3.7 3.7 0 0 1 0 9.3V7.35z"/></svg>`;
 
@@ -26,6 +35,18 @@ function segmentButton(mode: string, label: string, checked: boolean): string {
   return `<button type="button" role="radio" aria-checked="${checked ? 'true' : 'false'}" data-mode="${mode}">${label}</button>`;
 }
 
+function categoryControl(selected: readonly Category[]): string {
+  const buttons = categoryOrder
+    .map((category) => {
+      const on = selected.includes(category);
+      const locked = on && selected.length === 1;
+      const lockedAttrs = locked ? ' aria-disabled="true" title="至少要選一種音類"' : '';
+      return `<button type="button" data-category="${category}" aria-pressed="${on ? 'true' : 'false'}"${lockedAttrs}>${categoryLabel[category]}</button>`;
+    })
+    .join('');
+  return `<div class="category-row" data-region="categories"><span class="category-label" aria-hidden="true">音類</span><div class="segment category-segment" role="group" aria-label="音類">${buttons}</div></div>`;
+}
+
 function header(snapshot: SessionSnapshot): string {
   return `<header class="top">
     <h1 class="product-name">日本 50 音學習卡</h1>
@@ -41,6 +62,7 @@ function header(snapshot: SessionSnapshot): string {
         <span class="switch-ui"></span>
       </label>
     </div>
+    ${categoryControl(snapshot.categories)}
     <p class="counter" data-region="counter">${counterText(snapshot)}</p>
   </header>`;
 }
@@ -86,7 +108,7 @@ function practice(snapshot: SessionSnapshot, animateCard: boolean): string {
   return `<div class="practice">
     <div class="practice-row">
       <div class="card-col">
-        <article class="card" data-region="card" data-script="${card.script}" data-card-id="${escapeHtml(card.id)}" aria-label="學習卡">
+        <article class="card" data-region="card" data-script="${card.script}" data-category="${card.category}" data-card-id="${escapeHtml(card.id)}" aria-label="學習卡">
           <div class="kana-block${entering}">
             <p class="kana${youon}" data-region="kana" lang="ja">${escapeHtml(card.kana)}</p>
             ${romaji}
@@ -111,11 +133,12 @@ function done(): string {
   </div>`;
 }
 
-function start(): string {
+function start(snapshot: SessionSnapshot): string {
   return `<section class="start" data-region="start">
     <p class="product-name">日本 50 音學習卡</p>
     <h1 class="start-title">開始練習</h1>
     <p class="start-help">選一種模式開始練習</p>
+    ${categoryControl(snapshot.categories)}
     <div class="start-modes">
       ${modeButton('hiragana', '平假名', 'あ')}
       ${modeButton('katakana', '片假名', 'ア')}
@@ -128,7 +151,7 @@ function start(): string {
 export function renderApp(snapshot: SessionSnapshot, options: { animateCard?: boolean } = {}): string {
   const examples = snapshot.examplesOpen ? ' examples-open' : '';
   if (snapshot.phase === 'start') {
-    return `<main class="app start-screen${examples}" data-phase="start">${start()}</main>`;
+    return `<main class="app start-screen${examples}" data-phase="start">${start(snapshot)}</main>`;
   }
   const body = snapshot.phase === 'done' ? done() : practice(snapshot, options.animateCard === true);
   return `<main class="app practice-screen${examples}" data-phase="${snapshot.phase}">${header(snapshot)}${body}</main>`;

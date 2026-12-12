@@ -1,10 +1,11 @@
 import { createDeck, currentCard, shuffle, type Deck } from './deck';
-import { poolFor } from './kana';
-import type { Card, Mode, Phase } from './types';
+import { categoryOrder, poolFor } from './kana';
+import type { Card, Category, Mode, Phase } from './types';
 
 export interface SessionSnapshot {
   mode: Mode | null;
   phase: Phase;
+  categories: Category[];
   romajiOn: boolean;
   examplesOpen: boolean;
   speechMessage: string;
@@ -30,6 +31,7 @@ export function createSession(options: SessionOptions = {}) {
 
   let mode: Mode | null = null;
   let phase: Phase = 'start';
+  let categories: Category[] = [...categoryOrder];
   let romajiOn = false;
   let examplesOpen = false;
   let speechMessage = '';
@@ -53,7 +55,23 @@ export function createSession(options: SessionOptions = {}) {
       mode = next;
       phase = 'practice';
       closeTransient();
-      deck = createDeck(poolFor(next), random, countedShuffle);
+      deck = createDeck(poolFor(next, categories), random, countedShuffle);
+    },
+    toggleCategory(category: Category): boolean {
+      const selected = new Set(categories);
+      if (selected.has(category)) {
+        if (selected.size === 1) return false;
+        selected.delete(category);
+      } else {
+        selected.add(category);
+      }
+      categories = categoryOrder.filter((item) => selected.has(item));
+      if (mode && deck) {
+        closeTransient();
+        phase = 'practice';
+        deck = createDeck(poolFor(mode, categories), random, countedShuffle);
+      }
+      return true;
     },
     setRomaji(on: boolean) {
       romajiOn = on;
@@ -89,6 +107,7 @@ export function createSession(options: SessionOptions = {}) {
       return {
         mode,
         phase,
+        categories: [...categories],
         romajiOn,
         examplesOpen,
         speechMessage,
